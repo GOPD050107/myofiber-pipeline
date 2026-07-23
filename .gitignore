@@ -1,0 +1,36 @@
+# Raw and intermediate data never goes into git — it stays local / synced via Drive
+data/raw/*
+data/tiles/*
+data/results/*
+data/ground_truth/*
+data/models/*
+!data/raw/.gitkeep
+!data/tiles/.gitkeep
+!data/results/.gitkeep
+!data/ground_truth/.gitkeep
+!data/models/.gitkeep
+*.tif
+*.tiff
+*.czi
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+
+# Colab / Drive mount artifacts
+drive/

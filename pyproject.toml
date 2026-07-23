@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "myofiber-seg"
+version = "0.1.0"
+description = "Cross-sectional myofiber segmentation and hypertrophy morphometrics for H&E mouse muscle histology"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "scipy",
+    "scikit-image",
+    "scikit-learn",
+    "pandas",
+    "matplotlib",
+    "seaborn",
+    "tifffile",
+    "imagecodecs",
+    "opencv-python-headless",
+    "shapely",
+    "statsmodels",
+    "joblib",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+colab = ["cellpose>=2.2"]
+dev = ["jupyter", "pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

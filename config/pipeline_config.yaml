@@ -1,0 +1,81 @@
+# Single source of truth for tunable pipeline parameters.
+# All spatial parameters are stored in physical units (µm / µm²) wherever possible,
+# because the two reference papers were calibrated at *their* scanners' resolution,
+# not ours. `myofiber_seg.config.PipelineConfig` converts these to pixels using
+# `microns_per_pixel` at load time — so if the scanner/resolution changes, only this
+# one number needs to change.
+
+# --- Image calibration -------------------------------------------------------
+# Confirmed from sample image metadata: 2160x1620 px (1629.26 x 1221.94 um),
+# isotropic pixel size, brightfield H&E, C=3/Z=1/T=1.
+microns_per_pixel: 0.7543
+reference_image_size_px: [2160, 1620]
+
+# --- Whole-slide tiling (Reinbigler et al. / MyoSOTHES strategy) -------------
+# At 2160x1620 px our images are far smaller than the whole-slide images MyoSOTHES
+# tiled to fit GPU memory, so tiling defaults to OFF and only kicks in automatically
+# for images above `size_threshold_px` on their longer side (e.g. full slide scans
+# added later). Overlap and tile size are still expressed at MyoSOTHES's original
+# scale (712 px tile / 200 px overlap at ~0.9 um/px) and rescaled to our um/px.
+tiling:
+  size_threshold_px: 3000
+  tile_size_um: 640.0     # ~712 px at MyoSOTHES's ~0.9 um/px scale
+  overlap_um: 180.0        # ~200 px at MyoSOTHES's ~0.9 um/px scale
+
+# --- Cellpose (Reinbigler et al. / MyoSOTHES method) --------------------------
+cellpose:
+  model_type: cyto2
+  channel: blue                    # channel found most effective in MyoSOTHES (Table 1/2)
+  # Default fiber diameter: mid-range of typical mouse myofiber cross-section
+  # diameter (~20-80 um in the literature); refine empirically in
+  # notebooks/01_explore_data.ipynb by measuring a handful of real fibers.
+  diameter_um: 35.0
+  flow_threshold: 0.5
+  resample: true
+  gpu: true
+
+# --- Coherence-Enhancing Diffusion (Strange et al. method) -------------------
+# Values below are the paper's published parameter estimates (Table/Methods),
+# rescaled from their reported micron values to our microns_per_pixel.
+ced:
+  tau: 1.0                # diffusion time step (dimensionless, low influence per paper)
+  n_iter: 10               # number of explicit diffusion steps
+  sigma_um: 0.89            # noise scale
+  rho_um: 3.56              # integration scale (the one parameter worth tuning)
+  c1: 1.0e-10               # regularisation parameter
+  c2: 1.0e-3                # eigenvalue threshold parameter
+  min_area_um2: 674.0       # remove connected components smaller than this
+  closing_radius_um: 3.6    # morphological closing structuring element radius
+  erosion_um: 8.99          # marker erosion depth before watershed
+
+# --- Evaluation against ground truth ------------------------------------------
+evaluation:
+  iou_threshold: 0.5   # matches MyoSOTHES / Strange et al. and common detection challenges
+
+# --- Fiber orientation / non-fiber classifier ---------------------------------
+classifier:
+  classes: [cross_sectional, longitudinal, non_fiber]
+  n_estimators: 300
+  max_depth: null
+  random_state: 42
+  cv_folds: 5
+
+# --- Balanced per-mouse sampling ----------------------------------------------
+# Every mouse contributes the same number of cross-sectional fibers (and,
+# optionally, images) to group statistics, so unevenly-sampled animals don't
+# dominate the results. `target_per_mouse: null` means "use the minimum count
+# found across the cohort" (fully data-driven); set an explicit integer to
+# override.
+sampling:
+  target_fibers_per_mouse: null
+  target_images_per_mouse: null
+  random_seed: 42
+
+# --- Paths (relative to repo root) --------------------------------------------
+paths:
+  raw_dir: data/raw
+  tiles_dir: data/tiles
+  ground_truth_dir: data/ground_truth
+  models_dir: data/models
+  results_dir: data/results
+  sample_sheet: metadata/sample_sheet.csv
