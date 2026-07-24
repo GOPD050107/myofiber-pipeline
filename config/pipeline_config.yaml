@@ -104,6 +104,14 @@ classical_filter:
   # red_minus_blue ~30-59, vessel fragments at ~-2 to 22 -- a clean gap, not
   # an assumed constant. Threshold sits in that gap.
   min_red_minus_blue: 25.0
+  # Rejects fabricated splits in low/no-contrast tissue regions (see
+  # boundary_features.py): a real fiber's edge should mostly coincide with
+  # pixels actually flagged as boundary by the threshold step. Measured on
+  # real data: fibers from validated-good images had median boundary support
+  # 0.79-0.94; fibers from two images later found to contain fabricated
+  # watershed splits (897-1, 999-1) had median 0.23-0.47 -- a clean,
+  # non-overlapping gap. Threshold sits in the middle of that gap.
+  min_boundary_support: 0.55
 
 # --- Evaluation against ground truth ------------------------------------------
 evaluation:

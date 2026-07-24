@@ -23,17 +23,32 @@ from myofiber_seg.config import PipelineConfig
 
 
 def classify_shape_df(
-    shape_df: pd.DataFrame, config: PipelineConfig, color_df: pd.DataFrame | None = None
+    shape_df: pd.DataFrame,
+    config: PipelineConfig,
+    color_df: pd.DataFrame | None = None,
+    boundary_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Add an `accepted` bool and `reject_reason` column to a shape-feature
     table (as returned by `shape_features.compute_shape_features`), applying
-    the classical geometric filter and, if `color_df` (from
-    `color_features.compute_color_features`) is supplied, the color filter
-    too. Does not touch the label image."""
+    the classical geometric filter and, if supplied, the color filter
+    (`color_features.compute_color_features`) and the boundary-support
+    filter (`boundary_features.compute_boundary_support` — rejects
+    fabricated splits in low/no-contrast regions; see that module's
+    docstring). Does not touch the label image."""
+    if shape_df.empty:
+        # No candidate objects at all (e.g. a blank/no-signal image) --
+        # nothing to classify, not an error.
+        empty = shape_df.copy()
+        empty["reject_reason"] = pd.Series(dtype=object)
+        empty["accepted"] = pd.Series(dtype=bool)
+        return empty
+
     f = config.classical_filter
     df = shape_df.copy()
     if color_df is not None:
         df = df.join(color_df, how="left")
+    if boundary_df is not None:
+        df = df.join(boundary_df, how="left")
 
     reasons = pd.Series([""] * len(df), index=df.index, dtype=object)
     reasons = np.where(df["area_um2"] < f["min_area_um2"], "area_too_small", reasons)
@@ -49,6 +64,12 @@ def classify_shape_df(
         reasons = np.where(
             (reasons == "") & (df["red_minus_blue"] < f["min_red_minus_blue"]),
             "not_fiber_colored",
+            reasons,
+        )
+    if "boundary_support_fraction" in df.columns:
+        reasons = np.where(
+            (reasons == "") & (df["boundary_support_fraction"] < f["min_boundary_support"]),
+            "fabricated_no_real_boundary",
             reasons,
         )
 

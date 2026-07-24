@@ -128,6 +128,7 @@ class PipelineConfig:
             "min_solidity": float(f["min_solidity"]),
             "min_circularity": float(f["min_circularity"]),
             "min_red_minus_blue": float(f["min_red_minus_blue"]),
+            "min_boundary_support": float(f["min_boundary_support"]),
         }
 
     # -- paths ------------------------------------------------------------

@@ -46,9 +46,20 @@ seed. This was confirmed by direct before/after visual comparison on
 multiple real images, not assumed.
 
 Boundary contrast still varies a lot image-to-image on this dataset (see
-`quality.py` and the QC contact sheets) — this pipeline does not by itself
-guarantee a trustworthy result on a low-contrast image. Callers should check
-an image's quality score first.
+`quality.py` and the QC contact sheets) — critically, it also varies
+*within* an image (a real vessel/nerve region or a longitudinally-cut patch
+can sit right next to well-contrasted cross-sectional tissue). Watershed
+still needs *some* seed for every pixel of `fiber_mask`, so in a low- or
+no-contrast patch it will confidently carve out shapes that look like
+fibers geometrically and color-wise but don't correspond to any real
+boundary — confirmed by inspecting QC overlays from exactly this failure
+mode (`data/results/csa_full/qc_overlays/{897-1,999-1}_overlay.png`, both
+scattering plausible-looking polygons across visibly featureless/
+longitudinally-striated tissue). Per-image quality gating can't fix this
+(it's a per-region problem, not a per-image one) — `boundary_features.py`'s
+`boundary_support_fraction` is the per-object check that catches it: a real
+fiber's edge should mostly coincide with pixels this pipeline actually
+flagged as boundary; a fabricated split usually does not.
 """
 from __future__ import annotations
 
@@ -62,18 +73,27 @@ from skimage.segmentation import clear_border, watershed
 from myofiber_seg.config import PipelineConfig
 
 
-def segment(image_rgb: np.ndarray, config: PipelineConfig, clear_image_border: bool = True) -> np.ndarray:
-    """Segment candidate myofiber cross-sections. Returns an int32 label
-    image (0 = background); does not itself decide which labels are "real"
-    cross-sectional fibers — see `shape_filter.classify_and_filter` for the
-    geometric+color acceptance step that runs after this.
-    """
+def compute_boundary_mask(image_rgb: np.ndarray, config: PipelineConfig) -> np.ndarray:
+    """The thresholded boundary mask this pipeline segments against —
+    exposed separately so `boundary_features.py` can check individual
+    object edges against it without recomputing/duplicating this logic."""
     params = config.classical_params_px()
-
     gray = image_rgb.mean(axis=-1) / 255.0
     denoised = gaussian(gray, sigma=params["denoise_sigma_px"])
     threshold = threshold_otsu(denoised)
-    boundary_mask = closing(denoised > threshold, disk(params["closing_radius_px"]))
+    return closing(denoised > threshold, disk(params["closing_radius_px"]))
+
+
+def segment(
+    image_rgb: np.ndarray, config: PipelineConfig, clear_image_border: bool = True
+) -> np.ndarray:
+    """Segment candidate myofiber cross-sections. Returns an int32 label
+    image (0 = background); does not itself decide which labels are "real"
+    cross-sectional fibers — see `shape_filter.classify_and_filter` for the
+    geometric+color+boundary-support acceptance step that runs after this.
+    """
+    params = config.classical_params_px()
+    boundary_mask = compute_boundary_mask(image_rgb, config)
     fiber_mask = ~boundary_mask
 
     distance = ndi.distance_transform_edt(fiber_mask)
