@@ -33,6 +33,7 @@ import numpy as np
 
 from myofiber_seg.config import PipelineConfig
 from myofiber_seg.io_utils import Tile, stitch_label_tiles, tile_image
+from myofiber_seg.shape_features import compute_shape_features
 
 
 def _load_model(gpu: bool, pretrained_path: str | None = None):
@@ -102,6 +103,23 @@ def segment(
     if config.should_tile(image_rgb.shape):
         return run_tiled(image_rgb, config, pretrained_path=pretrained_path)
     return run_whole_image(image_rgb, config, pretrained_path=pretrained_path)
+
+
+def filter_fiber_scale(label_image: np.ndarray, config: PipelineConfig) -> np.ndarray:
+    """Drop myonucleus-scale detections from raw Cellpose output, keeping
+    only fiber-scale objects. See `config.cellpose["min_fiber_area_um2"]`
+    for how this threshold was derived (a real, measured bimodal gap in
+    object area, not an assumed constant) -- without this step, Cellpose's
+    default model's nuclei-scale false "cells" would swamp any CSA analysis
+    of its raw output.
+    """
+    if label_image.max() == 0:
+        return label_image
+    shape_df = compute_shape_features(label_image, config)
+    min_area = config.cellpose["min_fiber_area_um2"]
+    accepted_labels = shape_df.index[shape_df["area_um2"] >= min_area]
+    filtered = np.where(np.isin(label_image, accepted_labels), label_image, 0)
+    return filtered.astype(label_image.dtype)
 
 
 def fine_tune(

@@ -12,6 +12,10 @@ data/models/*
 *.tif
 *.tiff
 *.czi
+*.npy
+
+# Downloaded Colab results staged outside data/results/ before triage
+cellpose_masks/
 
 # Python
 __pycache__/

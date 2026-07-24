@@ -38,6 +38,19 @@ cellpose:
   flow_threshold: 0.5
   resample: true
   gpu: true
+  # Post-hoc area filter for Cellpose's raw output. The default "cpsam_v2"
+  # model, without fine-tuning, correctly finds fiber-scale objects wherever
+  # real fiber contrast exists, but falls back to segmenting myonuclei
+  # (real objects, just the wrong scale) in weak-contrast/longitudinal
+  # regions rather than fabricating fiber-sized blobs -- a much safer
+  # failure mode than the classical pipeline's pre-boundary-support-filter
+  # behavior. Measured directly on 11 real test images: a clean, real
+  # bimodal gap in object area separates the nuclei cluster (mostly
+  # <200 um^2) from the fiber cluster (mostly >1000 um^2), with essentially
+  # nothing in between (e.g. 892-3.tif: 65 objects under 200 um^2, only 1
+  # in [200,500), then the fiber population resumes). Threshold sits in
+  # that gap.
+  min_fiber_area_um2: 300.0
 
 # --- Coherence-Enhancing Diffusion (Strange et al. method) -------------------
 # Values below are the paper's published parameter estimates (Table/Methods),
