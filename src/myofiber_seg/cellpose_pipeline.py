@@ -4,6 +4,22 @@
 it is deferred to inside the functions that need it so this module (and the
 rest of `myofiber_seg`) still imports cleanly on a CPU-only local machine.
 
+Written against Cellpose 4.x, whose API changed materially from the
+2.x/3.x versions MyoSOTHES itself used: the default pretrained model is now
+"cpsam_v2" (Cellpose-SAM, a ~1.15GB SAM-backbone model, selected via
+`pretrained_model=`, not the old `model_type="cyto2"`), and `.eval()` now
+expects the full 3-channel RGB image rather than a single grayscale plane
+duplicated into a 2-channel input — this module passes `image_rgb` directly
+instead of `preprocess`-ing down to one channel.
+
+IMPORTANT — CPU is not viable for this model. Measured directly on this
+project's hardware: loading cpsam_v2 and running inference on a single
+500x500px crop took ~15.5 minutes on CPU (929s), which extrapolates to
+several hours per full 2160x1620px image. This is a SAM-backbone model, not
+the lightweight U-net the original MyoSOTHES paper fine-tuned — it needs an
+actual GPU (a Colab T4 or better) to be usable at all; don't attempt a CPU
+run of this module against real data, it isn't a matter of patience.
+
 At the image size the user's scans are captured at (2160x1620 px, see
 `config/pipeline_config.yaml`), tiling is usually unnecessary — Cellpose can
 process the whole image in one call on a Colab GPU. `run` therefore checks
@@ -18,30 +34,19 @@ import numpy as np
 from myofiber_seg.config import PipelineConfig
 from myofiber_seg.io_utils import Tile, stitch_label_tiles, tile_image
 
-_CHANNEL_INDEX = {"red": 0, "green": 1, "blue": 2, "gray": None}
 
-
-def _select_channel(image_rgb: np.ndarray, channel: str) -> np.ndarray:
-    idx = _CHANNEL_INDEX.get(channel)
-    if idx is None:
-        gray = image_rgb.mean(axis=-1)
-        return gray.astype(np.float32)
-    return image_rgb[..., idx].astype(np.float32)
-
-
-def _load_model(model_type: str, gpu: bool, pretrained_path: str | None = None):
+def _load_model(gpu: bool, pretrained_path: str | None = None):
     from cellpose import models  # deferred import: GPU-only environment
 
     if pretrained_path:
         return models.CellposeModel(gpu=gpu, pretrained_model=pretrained_path)
-    return models.CellposeModel(gpu=gpu, model_type=model_type)
+    return models.CellposeModel(gpu=gpu)  # defaults to "cpsam_v2" in Cellpose 4.x
 
 
-def _run_model(model, plane: np.ndarray, diameter_px: int, flow_threshold: float, resample: bool) -> np.ndarray:
+def _run_model(model, image_rgb: np.ndarray, diameter_px: int, flow_threshold: float, resample: bool) -> np.ndarray:
     masks, _flows, _styles = model.eval(
-        plane,
+        image_rgb,  # v4 expects the full 3-channel image, not a single duplicated plane
         diameter=diameter_px,
-        channels=[0, 0],  # single-channel grayscale plane selected up-front
         flow_threshold=flow_threshold,
         do_3D=False,
         resample=resample,
@@ -53,14 +58,11 @@ def run_whole_image(
     image_rgb: np.ndarray, config: PipelineConfig, pretrained_path: str | None = None
 ) -> np.ndarray:
     """Run Cellpose on the full image in a single call (default for the
-    user's 2160x1620 px images)."""
-    plane = _select_channel(image_rgb, config.cellpose["channel"])
-    model = _load_model(
-        config.cellpose["model_type"], config.cellpose["gpu"], pretrained_path
-    )
+    user's 2160x1620 px images). GPU only -- see module docstring."""
+    model = _load_model(config.cellpose["gpu"], pretrained_path)
     return _run_model(
         model,
-        plane,
+        image_rgb,
         diameter_px=config.cellpose_diameter_px(),
         flow_threshold=config.cellpose["flow_threshold"],
         resample=config.cellpose["resample"],
@@ -71,21 +73,19 @@ def run_tiled(
     image_rgb: np.ndarray, config: PipelineConfig, pretrained_path: str | None = None
 ) -> np.ndarray:
     """MyoSOTHES-style tiled inference + stitching, for images large enough
-    that whole-image inference would exceed GPU memory."""
+    that whole-image inference would exceed GPU memory. GPU only -- see
+    module docstring."""
     tile_size = config.tile_size_px()
     overlap = config.tile_overlap_px()
     tiles = tile_image(image_rgb, tile_size=tile_size, overlap=overlap)
 
-    model = _load_model(
-        config.cellpose["model_type"], config.cellpose["gpu"], pretrained_path
-    )
+    model = _load_model(config.cellpose["gpu"], pretrained_path)
 
     tile_labels: list[tuple[Tile, np.ndarray]] = []
     for tile in tiles:
-        plane = _select_channel(tile.array, config.cellpose["channel"])
         masks = _run_model(
             model,
-            plane,
+            tile.array,
             diameter_px=config.cellpose_diameter_px(),
             flow_threshold=config.cellpose["flow_threshold"],
             resample=config.cellpose["resample"],
@@ -110,24 +110,28 @@ def fine_tune(
     config: PipelineConfig,
     save_path: str,
     n_epochs: int = 100,
-    base_model_type: str = "cyto2",
 ):
     """Fine-tune Cellpose on a handful of hand-annotated patches, following
     the retraining strategy in Reinbigler et al. 2022 (Methods -> "Cellpose
     retraining strategy"): a small, diverse set of patches (their paper used
     9) is enough to specialize the generalist model to this tissue/stain.
 
-    Must be run in an environment with `cellpose` + GPU installed (Colab).
+    NOTE: written against the Cellpose 4.x `train_seg` signature as of this
+    writing (RGB input, no `channels=`/`model_type=` args), but not
+    exercised end-to-end -- CPU inference alone was measured at ~15.5 min
+    for a single 500x500px crop (929s), so a training run could not be
+    practically validated on this machine. Sanity-check `train.train_seg`'s
+    current signature in Colab before trusting this as-is; it is far more
+    likely to have drifted than the inference path above, which was checked
+    directly. Must be run in an environment with `cellpose` + GPU (Colab).
     """
     from cellpose import models, train  # deferred import: GPU-only environment
 
-    planes = [_select_channel(img, config.cellpose["channel"]) for img in train_images]
-    model = models.CellposeModel(gpu=config.cellpose["gpu"], model_type=base_model_type)
+    model = _load_model(config.cellpose["gpu"])
     train.train_seg(
         model.net,
-        train_data=planes,
+        train_data=train_images,
         train_labels=train_masks,
-        channels=[0, 0],
         n_epochs=n_epochs,
         save_path=save_path,
     )

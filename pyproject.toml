@@ -26,7 +26,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-colab = ["cellpose>=2.2"]
+colab = ["cellpose>=4.0"]  # cellpose_pipeline.py targets the 4.x API (see its docstring)
 dev = ["jupyter", "pytest"]
 
 [tool.setuptools.packages.find]

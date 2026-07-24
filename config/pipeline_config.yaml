@@ -23,9 +23,14 @@ tiling:
   overlap_um: 180.0        # ~200 px at MyoSOTHES's ~0.9 um/px scale
 
 # --- Cellpose (Reinbigler et al. / MyoSOTHES method) --------------------------
+# MyoSOTHES itself used Cellpose 2.x (model_type="cyto2", single-channel
+# input, the "channel" tuning in their Table 1/2). This project's installed
+# version is Cellpose 4.x, whose API and default model changed materially --
+# see cellpose_pipeline.py's docstring. `model_type`/`channel` are no longer
+# read by that module (the current default model, "cpsam_v2", takes the
+# full RGB image directly); left here only as a record of what MyoSOTHES
+# itself tuned, in case a future pin back to Cellpose 2.x/3.x is useful.
 cellpose:
-  model_type: cyto2
-  channel: blue                    # channel found most effective in MyoSOTHES (Table 1/2)
   # Default fiber diameter: mid-range of typical mouse myofiber cross-section
   # diameter (~20-80 um in the literature); refine empirically in
   # notebooks/01_explore_data.ipynb by measuring a handful of real fibers.
