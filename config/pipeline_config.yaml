@@ -48,6 +48,63 @@ ced:
   closing_radius_um: 3.6    # morphological closing structuring element radius
   erosion_um: 8.99          # marker erosion depth before watershed
 
+# --- Classical threshold + peak-seeded watershed segmentation ------------------
+# Empirically validated against this dataset's real images (see
+# data/results/qc/*.png): plain grayscale (NOT the rgb2hed eosin channel —
+# on this staining the pale/unstained endomysium reads as *background* to
+# stain deconvolution, which suppresses exactly the signal we need) ->
+# mild denoise -> Otsu threshold -> morphological closing -> distance
+# transform -> watershed seeded from distance-transform local maxima
+# (NOT eroded-mask connected components: this dataset's boundary network has
+# small gaps, so erosion-based markers under-split merged fibers; peak-based
+# seeding handles that correctly). CED filtering (`ced` section above) was
+# tried first and rejected — it over-smoothed real boundary signal into
+# near-uniform noise on this data. See notebooks/ced_pipeline.py for the
+# archived Strange et al. implementation, kept for reference/comparison.
+classical:
+  denoise_sigma_um: 0.9        # ~1.2 px at this resolution
+  closing_radius_um: 1.5       # ~2 px
+  min_area_um2: 674.0          # same floor as the CED config, for comparability
+  # h-maxima prominence threshold for watershed marker selection: a local
+  # peak in the distance transform must be at least this much higher than
+  # its surrounding saddle to become its own seed. Empirically tuned by
+  # visual comparison against real images (h=8px at ~0.75um/px was the best
+  # of {5,8,12} tested) -- suppresses shallow myofibril-texture peaks while
+  # keeping one seed per real fiber-sized bulge, even inside imperfectly
+  # closed (merged) regions. See classical_pipeline.py docstring.
+  h_maxima_prominence_um: 6.0  # ~8 px at this resolution
+
+# --- Classical (non-ML) cross-sectional fiber filter ----------------------------
+# For this first pragmatic pass there is no annotated ground truth yet to train
+# `orientation_classifier.py` on, so candidate objects are filtered with plain,
+# transparent geometric rules instead of a trained model (per instruction: no
+# algorithm should run without being genuinely fit/validated on this dataset's
+# own data). These bounds are defensible starting heuristics from general fiber
+# geometry and mouse myofiber CSA literature, NOT calibrated against ground
+# truth here yet — treat as provisional and check against the QC overlays.
+classical_filter:
+  min_area_um2: 100.0
+  # NOTE: this is deliberately a generous outlier bound, not a "normal fiber
+  # size" ceiling. An earlier value of 8000 was checked against real
+  # rejected objects: many had high solidity (0.85-0.98) and plausible
+  # circularity, i.e. they look like genuine large single fibers, not merged
+  # blobs -- an 8000 ceiling would have silently truncated exactly the
+  # hypertrophy signal this study exists to measure. 20000 um^2 (~160um
+  # diameter circle) only catches the clearly-implausible extreme merges
+  # (e.g. two real rejects were 31490 and 44480 um^2 with low solidity AND
+  # low circularity together). Genuine merges are now caught primarily by
+  # the solidity/circularity rules below, not by area alone.
+  max_area_um2: 20000.0
+  min_aspect_ratio: 0.35   # minor/major axis; rejects elongated (longitudinal-looking) shapes
+  min_solidity: 0.85       # rejects concave/irregular merged-blob shapes
+  min_circularity: 0.30    # rejects non-polygonal/streak shapes
+  # Real eosin-stained fiber sarcoplasm is consistently much more red than
+  # blue; blood vessels/nerve bundles/connective tissue are not. Measured
+  # directly on a real image with a visible vessel: fibers clustered at
+  # red_minus_blue ~30-59, vessel fragments at ~-2 to 22 -- a clean gap, not
+  # an assumed constant. Threshold sits in that gap.
+  min_red_minus_blue: 25.0
+
 # --- Evaluation against ground truth ------------------------------------------
 evaluation:
   iou_threshold: 0.5   # matches MyoSOTHES / Strange et al. and common detection challenges

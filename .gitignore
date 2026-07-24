@@ -34,3 +34,6 @@ Thumbs.db
 
 # Colab / Drive mount artifacts
 drive/
+
+# Claude Code local harness state
+.claude/

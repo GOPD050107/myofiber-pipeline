@@ -59,6 +59,14 @@ class PipelineConfig:
         return self.raw["ced"]
 
     @property
+    def classical(self) -> dict:
+        return self.raw["classical"]
+
+    @property
+    def classical_filter(self) -> dict:
+        return self.raw["classical_filter"]
+
+    @property
     def evaluation(self) -> dict:
         return self.raw["evaluation"]
 
@@ -100,6 +108,26 @@ class PipelineConfig:
             "min_area_px": self.area_px(c["min_area_um2"]),
             "closing_radius_px": self.px(c["closing_radius_um"]),
             "erosion_px": self.px(c["erosion_um"]),
+        }
+
+    def classical_params_px(self) -> dict:
+        c = self.classical
+        return {
+            "denoise_sigma_px": self.px(c["denoise_sigma_um"]),
+            "closing_radius_px": self.px(c["closing_radius_um"]),
+            "min_area_px": self.area_px(c["min_area_um2"]),
+            "h_maxima_prominence_px": self.px(c["h_maxima_prominence_um"]),
+        }
+
+    def classical_filter_params_px(self) -> dict:
+        f = self.classical_filter
+        return {
+            "min_area_px": self.area_px(f["min_area_um2"]),
+            "max_area_px": self.area_px(f["max_area_um2"]),
+            "min_aspect_ratio": float(f["min_aspect_ratio"]),
+            "min_solidity": float(f["min_solidity"]),
+            "min_circularity": float(f["min_circularity"]),
+            "min_red_minus_blue": float(f["min_red_minus_blue"]),
         }
 
     # -- paths ------------------------------------------------------------
