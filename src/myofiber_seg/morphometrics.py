@@ -84,6 +84,7 @@ def aggregate_by_group(
     group_cols: list[str],
     diameter_col: str = "feret_min_um",
     area_col: str = "area_um2",
+    animal_col: str = "animal_id",
 ) -> pd.DataFrame:
     """Per-group (e.g. genotype x diet) summary: mean/median CSA, mean
     diameter, and variability coefficient, mirroring the metrics reported in
@@ -93,7 +94,7 @@ def aggregate_by_group(
         return pd.Series(
             {
                 "n_fibers": len(g),
-                "n_mice": g["mouse_id"].nunique() if "mouse_id" in g else np.nan,
+                "n_animals": g[animal_col].nunique() if animal_col in g else np.nan,
                 "mean_csa_um2": g[area_col].mean(),
                 "mean_diameter_um": g[diameter_col].mean(),
                 "std_diameter_um": g[diameter_col].std(),
