@@ -13,6 +13,7 @@ data/models/*
 *.tiff
 *.czi
 *.npy
+*.pptx
 
 # Downloaded Colab results staged outside data/results/ before triage
 cellpose_masks/
