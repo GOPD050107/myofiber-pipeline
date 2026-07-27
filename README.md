@@ -1,31 +1,42 @@
-# Myofiber Segmentation & Hypertrophy Morphometrics
+# Myofiber Segmentation & CSA/Diameter Measurement
 
 Segments individual skeletal-myofiber cross-sections in H&E-stained mouse muscle
-histology, discards longitudinal/oblique-cut fibers and non-fiber artifacts (including
-interstitial-space blobs), and quantifies per-fiber morphometrics (cross-sectional
-area, minimum Feret diameter, variability coefficient) to detect hypertrophy across
-genotype × diet groups — with balanced per-mouse sampling so unevenly-sampled animals
-don't dominate the group statistics.
+histology and measures per-fiber morphometrics (cross-sectional area, minimum/maximum
+Feret diameter) for downstream analysis (e.g. diameter frequency distributions) — with
+balanced per-animal sampling so unevenly-imaged animals don't dominate.
 
-Two segmentation methods are implemented and compared on your own data:
+**Primary method: Cellpose (default `cpsam_v2` model) + a fiber-scale area filter.**
+Validated against a classical threshold + watershed pipeline on the full 178-image
+dataset (`scripts/run_cellpose_csa_batch.py`): both land on the same CSA distribution
+shape, but Cellpose recovers ~1.7x more fibers and a much higher minimum per-animal
+count. See that script's output and the commit history for how this was determined —
+it wasn't assumed going in.
 
-- **CED** — Strange et al. 2014, coherence-enhancing diffusion filtering + watershed.
-  Classical image processing, CPU-only, no training data required.
-- **Cellpose** — Reinbigler et al. 2022 ("MyoSOTHES"), deep-learning segmentation,
-  fine-tunable, GPU-accelerated.
-
-A trained classifier (`orientation_classifier.py`) then labels every candidate mask as
-`cross_sectional`, `longitudinal`, or `non_fiber` (artifacts + interspace/perimysium
-gap blobs) before any morphometrics are computed.
+- `src/myofiber_seg/cellpose_pipeline.py` — Cellpose inference (GPU/Colab only — see
+  its docstring for measured CPU timing showing why) + `filter_fiber_scale()`, which
+  drops myonucleus-scale false detections using a real, measured area gap in the data.
+- `src/myofiber_seg/ced_pipeline.py` / `classical_pipeline.py` — classical
+  (non-deep-learning) alternative, kept for reference/comparison. `classical_pipeline.py`
+  is the one actually tuned to work on this dataset; `ced_pipeline.py` (Strange et al.
+  2014's method) is archived — it over-smoothed this dataset's boundary signal into
+  noise and was superseded.
+- `src/myofiber_seg/shape_filter.py`, `boundary_features.py`, `color_features.py` —
+  classical (non-ML) geometric/color/boundary-support rules that separate real
+  cross-sectional fibers from longitudinal cuts, vessels, and fabricated splits, used by
+  the classical pipeline. `orientation_classifier.py` (a trainable alternative) exists
+  but is **not currently trained or used** — it needs QuPath-annotated ground truth that
+  hasn't been created for this dataset.
 
 ## Project layout
 
 ```
 config/pipeline_config.yaml   all tunable parameters (physical units, µm-based)
 data/                         local-only, gitignored — raw/, tiles/, ground_truth/, models/, results/
-metadata/sample_sheet.csv     mouse_id, filename, genotype, diet, sex, group
+metadata/sample_sheet.csv     animal_id (+ genotype/diet/sex columns, currently unused —
+                               not part of this study's segmentation/measurement task)
 src/myofiber_seg/             installable package, shared between local and Colab
 notebooks/                    workflow notebooks, numbered in execution order
+scripts/                      batch-processing scripts (QC scoring, full-dataset runs)
 ```
 
 ## Hybrid VS Code (local) + Google Colab (GPU) workflow
@@ -41,53 +52,47 @@ python -m venv .venv
 .venv/Scripts/activate        # Windows
 pip install -r requirements-local.txt
 ```
-Put your `.tif` files in `data/raw/`. Fill in `metadata/sample_sheet.csv` with your
-mouse IDs, genotype, diet, and filenames.
+Put your `.tif` files in `data/raw/`.
 
-**GitHub:** push this repo (private is fine) so Colab can pull the code:
-```bash
-git init
-git add .
-git commit -m "Initial scaffold"
-gh repo create <name> --private --source=. --push
-```
+**GitHub:** push this repo (private is fine) so Colab can pull the code — already set up
+for this project at `github.com/GOPD050107/myofiber-pipeline`.
 
 **Google Drive:** install the Drive desktop app and create a project folder there
-(e.g. `Google Drive/myofiber-pipeline-data/`). This is where `data/tiles/` (small,
-per-run crops needed for Cellpose) and `data/results/` (masks + CSVs coming back from
-Colab) get synced — **not** `data/raw/`, which can stay local-only unless you choose to
-sync it too.
+(e.g. `Google Drive/myofiber-pipeline-data/tiles/`). This is where the images you want
+segmented on Colab go, and where results (`results/cellpose_masks/`) come back —
+**not** `data/raw/`, which can stay local-only.
 
 ### 2. Everyday loop
 
-1. **Local**: explore data, annotate ground truth in QuPath, train/tune the CPU-only
-   parts of the pipeline (`notebooks/01`, `02`, `03`, `05`, `06`, `07`).
-2. When you need GPU (Cellpose inference/fine-tuning): copy/sync the relevant tiles or
-   full images into the Drive-synced `data/tiles/` folder, open
-   `notebooks/colab_04_cellpose_segmentation.ipynb` in Colab, run it (it mounts Drive,
-   `git clone`s this repo, `pip install`s it, runs Cellpose, writes masks back to
-   Drive).
-3. Once Drive syncs the results down, continue locally: `06_method_comparison.ipynb`
-   and `07_group_analysis.ipynb` read from `data/results/`.
+1. **Local**: explore data (`01_explore_data.ipynb`), spot-check segmentation quality
+   (`data/results/qc/`).
+2. **GPU** (Cellpose inference): sync the images you want processed into the
+   Drive-synced `tiles/` folder, open `notebooks/colab_04_cellpose_segmentation.ipynb`
+   in Colab with a GPU runtime, run it top to bottom (mounts Drive, `git clone`s this
+   repo, installs it, runs Cellpose + the area filter, writes masks back to Drive).
+3. **Local**: once Drive syncs the masks down (or you download them manually — see
+   `scripts/run_cellpose_csa_batch.py` for the full-dataset batch measurement step),
+   run `07_balanced_fiber_export.ipynb` to get a clean, balanced-per-animal CSV of
+   CSA + Feret diameters ready for your own downstream analysis.
 4. Edit code locally → `git push` → in Colab, `git pull` (or re-clone) to pick up
    changes.
 
-## Ground truth annotation
+## Ground truth annotation (optional, not currently used)
 
-See `notebooks/02_ground_truth_annotation.md` for the QuPath workflow. Annotate a
-representative subset of fibers as `cross_sectional`, `longitudinal`, or `non_fiber` —
-**including interstitial/perimysium gap blobs as `non_fiber` examples**, not just
-obvious artifacts (vessels, tears, dust). This is the hardest confuser for the
-classifier and needs deliberate negative examples.
+See `notebooks/02_ground_truth_annotation.md` for the QuPath workflow, if you later want
+to train `orientation_classifier.py` or evaluate segmentation quality quantitatively
+(`06_method_comparison.ipynb`). Not required for the current pipeline — the classical
+and Cellpose filters both use hand-derived rules, not a trained classifier.
 
-## Balanced sampling
+## Balanced per-animal sampling
 
 `config/pipeline_config.yaml` → `sampling.target_fibers_per_mouse` controls how many
-cross-sectional fibers per mouse are used in the group analysis (default: the minimum
-count found across the cohort, so every mouse contributes equally). This runs *before*
-group statistics, which additionally use a mixed-effects model
-(`statsmodels.MixedLM`, animal as random effect) to guard against pseudoreplication
-from measuring many fibers per animal.
+fibers per animal `07_balanced_fiber_export.ipynb` exports (default: `null`, meaning
+"use the minimum count found across the cohort" — fully data-driven, currently 24).
+This exists because per-animal fiber counts are naturally very uneven (24 to 1,108 in
+this dataset, driven by image quality and number of sections per animal) — pooling
+everything unbalanced would let heavily-imaged animals dominate any downstream
+frequency/diameter analysis.
 
 ## Image calibration
 
