@@ -6,7 +6,7 @@ Feret diameter) for downstream analysis (e.g. diameter frequency distributions) 
 balanced per-animal sampling so unevenly-imaged animals don't dominate.
 
 **Primary method: Cellpose (default `cpsam_v2` model) + a fiber-scale area filter.**
-Validated against a classical threshold + watershed pipeline on the full 178-image
+Compared with a classical threshold + watershed pipeline on the full 178-image
 dataset (`scripts/run_cellpose_csa_batch.py`): both land on the same CSA distribution
 shape, but Cellpose recovers ~1.7x more fibers and a much higher minimum per-animal
 count. See that script's output and the commit history for how this was determined —
@@ -26,6 +26,18 @@ it wasn't assumed going in.
   the classical pipeline. `orientation_classifier.py` (a trainable alternative) exists
   but is **not currently trained or used** — it needs QuPath-annotated ground truth that
   hasn't been created for this dataset.
+
+## Results and limitations
+
+| Item | Value |
+|---|---|
+| Images | 178, at 2160 x 1620 px and 0.7543 µm/px |
+| Fibers recovered, Cellpose relative to classical | about 1.7x |
+| Usable fibers per animal | 24 to 1,108 |
+
+There is no manually annotated ground truth yet. The two methods are compared with each other, not with a reference, so segmentation accuracy has not been measured.
+
+Run the smoke tests with `pip install -e ".[dev]"` and then `pytest`.
 
 ## Project layout
 
